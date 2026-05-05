@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Fruitsabre</title>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #000;
+      overflow: hidden;
+      width: 100vw; height: 100vh;
+      font-family: 'Arial Black', Arial, sans-serif;
+      user-select: none; -webkit-user-select: none;
+    }
+    canvas {
+      display: block; position: absolute; top: 0; left: 0;
+      touch-action: none; cursor: none;
+    }
+    #hud {
+      position: absolute; top: 0; left: 0; right: 0;
+      pointer-events: none; z-index: 10;
+    }
+    #score-wrap {
+      position: absolute; top: 18px; left: 22px;
+      color: #fff; text-shadow: 0 0 12px rgba(0,200,255,0.8);
+    }
+    #score-label { font-size: 11px; letter-spacing: 4px; opacity: 0.6; }
+    #score { font-size: 52px; font-weight: 900; line-height: 1; }
+    #hi-wrap {
+      position: absolute; top: 18px; right: 22px;
+      color: #fff; text-align: right;
+      text-shadow: 0 0 10px rgba(255,200,0,0.7);
+    }
+    #hi-label { font-size: 11px; letter-spacing: 4px; opacity: 0.6; }
+    #hi { font-size: 30px; font-weight: 900; }
+    #combo {
+      position: absolute; top: 36px; left: 50%;
+      transform: translateX(-50%);
+      color: #ffcc00; font-size: 30px; font-weight: 900;
+      text-shadow: 0 0 20px currentColor;
+      opacity: 0; pointer-events: none;
+      white-space: nowrap; letter-spacing: 2px;
+      transition: opacity 0.08s;
+    }
+    .overlay {
+      position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 20;
+    }
+    #menu {
+      background: radial-gradient(ellipse at 50% 60%,
+        rgba(0,16,40,0.97) 0%, rgba(0,0,10,0.99) 75%);
+    }
+    #menu h1 {
+      font-size: clamp(48px, 11vw, 100px);
+      font-weight: 900; letter-spacing: 6px;
+      background: linear-gradient(160deg, #88ddff 0%, #ffffff 45%, #00aaff 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+      filter: drop-shadow(0 0 24px rgba(0,180,255,0.7));
+      margin-bottom: 6px;
+    }
+    #menu .tag {
+      color: rgba(255,255,255,0.4); font-size: 13px;
+      letter-spacing: 5px; margin-bottom: 44px;
+    }
+    .picker { display: flex; gap: 14px; align-items: center; margin-bottom: 44px; }
+    .picker-label { color: rgba(255,255,255,0.4); font-size: 11px; letter-spacing: 4px; }
+    .swatch {
+      width: 30px; height: 30px; border-radius: 50%; cursor: pointer;
+      border: 3px solid transparent;
+      transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+    .swatch:hover { transform: scale(1.25); }
+    .swatch.on { transform: scale(1.3); border-color: #fff; }
+    .btn {
+      background: linear-gradient(135deg, #00ccff, #0055ee);
+      color: #fff; border: none; border-radius: 50px;
+      padding: 16px 52px; font-size: 20px; font-weight: 900;
+      letter-spacing: 4px; cursor: pointer;
+      box-shadow: 0 0 30px rgba(0,170,255,0.5);
+      transition: transform 0.1s, box-shadow 0.1s;
+    }
+    .btn:hover  { transform: scale(1.05); box-shadow: 0 0 44px rgba(0,170,255,0.8); }
+    .btn:active { transform: scale(0.96); }
+    #gameover {
+      display: none;
+      background: radial-gradient(ellipse at 50% 60%,
+        rgba(50,0,0,0.97) 0%, rgba(0,0,0,0.99) 75%);
+    }
+    #gameover h2 {
+      font-size: clamp(38px, 8vw, 76px); font-weight: 900;
+      letter-spacing: 5px; color: #ff3333;
+      filter: drop-shadow(0 0 22px rgba(255,40,40,0.9));
+      margin-bottom: 16px;
+    }
+    #final { font-size: clamp(28px, 5vw, 54px); font-weight: 900; color: #fff; margin-bottom: 8px; }
+    #hi-note { font-size: 15px; letter-spacing: 3px; color: #ffcc00; margin-bottom: 44px; min-height: 22px; }
+  </style>
+</head>
+<body>
+
+<canvas id="g"></canvas>
+
+<div id="hud">
+  <div id="score-wrap"><div id="score-label">SCORE</div><div id="score">0</div></div>
+  <div id="hi-wrap"><div id="hi-label">BEST</div><div id="hi">0</div></div>
+  <div id="combo"></div>
+</div>
+
+<div class="overlay" id="menu">
+  <h1>FRUITSABRE</h1>
+  <p class="tag">SLICE FRUIT &nbsp;·&nbsp; DODGE BOMBS</p>
+  <div class="picker"><span class="picker-label">SABER</span></div>
+  <button class="btn" id="start-btn">IGNITE</button>
+</div>
+
+<div class="overlay" id="gameover">
+  <h2>GAME OVER</h2>
+  <div id="final"></div>
+  <div id="hi-note"></div>
+  <button class="btn" id="again-btn">AGAIN</button>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+// ── constants ─────────────────────────────────────────────────────────────────
+const TAU            = Math.PI * 2;
+const TRAIL_CAP      = 18;
+const TRAIL_MS       = 190;
+const MIN_SLICE_SPD  = 170;   // px/s
+const PARTICLE_CAP   = 280;
+const SPAWN_BASE_MS  = 1550;
+const SPAWN_MIN_MS   = 440;
+const BOMB_BASE      = 0.07;
+const BOMB_MAX       = 0.24;
+
+const SABER_DEFS = [
+  { id:'cyan',   core:'#aaffff', mid:'#00ddff', glow:'#0088bb' },
+  { id:'red',    core:'#ffaaaa', mid:'#ff2222', glow:'#bb0000' },
+  { id:'green',  core:'#aaffaa', mid:'#22ff22', glow:'#008800' },
+  { id:'purple', core:'#ddaaff', mid:'#cc33ff', glow:'#8800cc' },
+  { id:'gold',   core:'#ffff99', mid:'#ffcc00', glow:'#bb8800' },
+];
+
+const FRUIT_DEFS = [
+  {
+    id:'apple', r:33, pts:10, juiceCol:'#ff2222',
+    drawWhole(c, cx, cy, R) {
+      const g = c.createRadialGradient(cx-R*.3,cy-R*.3,R*.06,cx,cy,R);
+      g.addColorStop(0,'#ff7777'); g.addColorStop(1,'#990000');
+      c.beginPath(); c.arc(cx,cy,R,0,TAU); c.fillStyle=g; c.fill();
+      c.beginPath(); c.arc(cx-R*.28,cy-R*.28,R*.23,0,TAU);
+      c.fillStyle='rgba(255,255,255,0.2)'; c.fill();
+      drawStem(c,cx,cy,R,'#3a8a2a');
+    },
+    drawFlesh(c, cx, cy, R) {
+      const g = c.createRadialGradient(cx,cy,0,cx,cy,R);
+      g.addColorStop(0,'#ffcccc'); g.addColorStop(0.7,'#ffaaaa'); g.addColorStop(1,'#cc6666');
+      c.beginPath(); c.arc(cx,cy,R,0,TAU); c.fillStyle=g; c.fill();
+    },
+  },
+  {
+    id:'orange', r:31, pts:10, juiceCol:'#ff8800',
+    drawWhole(c, cx, cy, R) {
+      const g = c.createRadialGradient(cx-R*.3,cy-R*.3,R*.06,cx,cy,R);
+      g.addColorStop(0,'#ffcc66'); g.addColorStop(1,'#cc5500');
+      c.beginPath(); c.arc(cx,cy,R,0,TAU); c.fillStyle=g; c.fill();
+      c.beginPath(); c.arc(cx-R*.28,cy-R*.28,R*.2,0,TAU);
+      c.fillStyle='rgba(255,255,255,0.18)'; c.fill();
+      drawStem(c,cx,cy,R,'#3a8a2a');
+    },
+    drawFlesh(c, cx, cy, R) {
+      const g = c.createRadialGradient(cx,cy,0,cx,cy,R);
+      g.addColorStop(0,'#ffeecc'); g.addColorStop(1,'#ffcc88');
+      c.beginPath(); c.arc(cx,cy,R,0,TAU); c.fillStyle=g; c.fill();
+      // segments
+      c.strokeStyle='rgba(200,120,0,0.35)'; c.lineWidth=1.5;
+      for(let i=0;i<8;i++){
+        const a=i/8*TAU;
+        c.beginPath(); c.moveTo(cx,cy); c.lineTo(cx+Math.cos(a)*R,cy+Math.sin(a)*R); c.stroke();
+      }
+      c.beginPath(); c.arc(cx,cy,R*.2,0,TAU); c.fillStyle='rgba(200,100,0,0.3)'; c.fill();
+    },
+  },
+  {
+    id:'watermelon', r:40, pts:20, juiceCol:'#ff4466',
+    drawWhole(c, cx, cy, R) {
+      const g = c.createRadialGradient(cx,cy,0,cx,cy,R);
+      g.addColorStop(0,'#77dd44'); g.addColorStop(1,'#226600');
+      c.beginPath(); c.arc(cx,cy,R,0,TAU); c.fillStyle=g; c.fill();
+      // stripes
+      c.strokeStyle='#1a5500'; c.lineWidth=5;
+      for(let i=0;i<5;i++){
+        const a=i/5*TAU;
+        c.save(); c.beginPath();
+        c.arc(cx,cy,R,a-0.12,a+0.12);
+        c.strokeStyle='#1a5500'; c.lineWidth=6; c.stroke(); c.restore();
+      }
+    },
+    drawFlesh(c, cx, cy, R) {
+      // rind
+      c.beginPath(); c.arc(cx,cy,R,0,TAU); c.fillStyle='#44bb22'; c.fill();
+      // white ring
+      c.beginPath(); c.arc(cx,cy,R-5,0,TAU); c.fillStyle='#eee'; c.fill();
+      // flesh
+      const g = c.createRadialGradient(cx,cy,0,cx,cy,R-9);
+      g.addColorStop(0,'#ff7788'); g.addColorStop(1,'#cc1133');
+      c.beginPath(); c.arc(cx,cy,R-9,0,TAU); c.fillStyle=g; c.fill();
+      // seeds
+      c.fillStyle='#330011';
+      for(let i=0;i<6;i++){
+        const a=i/6*TAU, sr=(R-9)*.52;
+        c.save(); c.translate(cx+Math.cos(a)*sr,cy+Math.sin(a)*sr); c.rotate(a+Math.PI/2);
+        c.beginPath(); c.ellipse(0,0,3,5,0,0,TAU); c.fill(); c.restore();
+      }
+    },
+  },
+  {
+    id:'lemon', r:27, pts:8, juiceCol:'#ffee00',
+    drawWhole(c, cx, cy, R) {
+      c.save(); c.scale(1,0.82);
+      const acy=cy/0.82;
+      const g = c.createRadialGradient(cx-R*.3,acy-R*.3,R*.06,cx,acy,R);
+      g.addColorStop(0,'#ffff99'); g.addColorStop(1,'#ccaa00');
+      c.beginPath(); c.arc(cx,acy,R,0,TAU); c.fillStyle=g; c.fill();
+      c.restore();
+      // nubs
+      c.fillStyle='#ddbb00';
+      c.beginPath(); c.arc(cx-R*.88,cy,5,0,TAU); c.fill();
+      c.beginPath(); c.arc(cx+R*.88,cy,5,0,TAU); c.fill();
+      c.beginPath(); c.arc(cx-R*.25,cy-R*.3,R*.18,0,TAU);
+      c.fillStyle='rgba(255,255,255,0.24)'; c.fill();
+      drawStem(c,cx,cy,R*0.82,'#3a8a2a');
+    },
+    drawFlesh(c, cx, cy, R) {
+      c.save(); c.scale(1,0.82);
+      const acy=cy/0.82;
+      const g = c.createRadialGradient(cx,acy,0,cx,acy,R);
+      g.addColorStop(0,'#ffffcc'); g.addColorStop(1,'#ffee88');
+      c.beginPath(); c.arc(cx,acy,R,0,TAU); c.fillStyle=g; c.fill();
+      c.restore();
+      c.strokeStyle='rgba(200,180,0,0.3)'; c.lineWidth=1.5;
+      for(let i=0;i<6;i++){
+        const a=i/6*TAU;
+        c.beginPath(); c.moveTo(cx,cy); c.lineTo(cx+Math.cos(a)*R*.85,cy+Math.sin(a)*R*.7); c.stroke();
+      }
+    },
+  },
+];
+
+function drawStem(c, cx, cy, R, leafCol) {
+  c.strokeStyle='#5a3a1a'; c.lineWidth=2.5; c.lineCap='round';
+  c.beginPath(); c.moveTo(cx,cy-R+2);
+  c.bezierCurveTo(cx+5,cy-R-9, cx+12,cy-R-7, cx+10,cy-R-1); c.stroke();
+  c.fillStyle=leafCol;
+  c.save(); c.translate(cx+4,cy-R-3); c.rotate(-0.45);
+  c.beginPath(); c.ellipse(0,0,9,4.5,0,0,TAU); c.fill(); c.restore();
+}
+
+// ── canvas ────────────────────────────────────────────────────────────────────
+const canvas = document.getElementById('g');
+const ctx    = canvas.getContext('2d');
+let W, H, dpr, stars=[];
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W   = window.innerWidth;
+  H   = window.innerHeight;
+  canvas.width        = Math.round(W * dpr);
+  canvas.height       = Math.round(H * dpr);
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  buildStars();
+  buildSprites();
+}
+window.addEventListener('resize', resize);
+
+function buildStars() {
+  stars = [];
+  for (let i = 0; i < 130; i++)
+    stars.push({ x:Math.random()*W, y:Math.random()*H, r:Math.random()<.75?.8:1.6, a:.15+Math.random()*.55 });
+}
+
+// ── offscreen sprites ─────────────────────────────────────────────────────────
+const sprites = {};
+
+function buildSprites() {
+  for (const def of FRUIT_DEFS) {
+    sprites[def.id] = {
+      whole:    makeFruitSprite(def, 'whole'),
+      left:     makeFruitSprite(def, 'left'),
+      right:    makeFruitSprite(def, 'right'),
+    };
+  }
+  sprites.bomb = { whole: makeBombSprite() };
+}
+
+function makeFruitSprite(def, part) {
+  const R = def.r, sz = (R+10)*2;
+  const oc = document.createElement('canvas');
+  oc.width = oc.height = Math.round(sz);
+  const c = oc.getContext('2d');
+  const cx = sz/2, cy = sz/2;
+  c.save();
+  if (part === 'left')  { c.beginPath(); c.rect(0,0,cx,sz); c.clip(); }
+  if (part === 'right') { c.beginPath(); c.rect(cx,0,sz-cx,sz); c.clip(); }
+
+  if (part !== 'whole') {
+    def.drawFlesh(c, cx, cy, R);
+    // cut line
+    c.strokeStyle='rgba(255,255,220,0.65)'; c.lineWidth=2;
+    c.beginPath(); c.moveTo(cx,0); c.lineTo(cx,sz); c.stroke();
+  } else {
+    def.drawWhole(c, cx, cy, R);
+  }
+  c.restore();
+  return oc;
+}
+
+function makeBombSprite() {
+  const R = 28, sz = (R+16)*2;
+  const oc = document.createElement('canvas');
+  oc.width = oc.height = Math.round(sz);
+  const c = oc.getContext('2d');
+  const cx = sz/2, cy = sz/2+6;
+  const g = c.createRadialGradient(cx-R*.3,cy-R*.3,R*.05,cx,cy,R);
+  g.addColorStop(0,'#555'); g.addColorStop(1,'#111');
+  c.beginPath(); c.arc(cx,cy,R,0,TAU); c.fillStyle=g; c.fill();
+  c.strokeStyle='#3a3a3a'; c.lineWidth=1.5; c.stroke();
+  // highlight
+  c.beginPath(); c.arc(cx-R*.3,cy-R*.3,R*.18,0,TAU);
+  c.fillStyle='rgba(255,255,255,0.09)'; c.fill();
+  // ring
+  c.strokeStyle='#2a2a2a'; c.lineWidth=4; c.lineCap='round';
+  c.beginPath(); c.arc(cx,cy-R,6,Math.PI,0); c.stroke();
+  // fuse
+  c.strokeStyle='#7a5520'; c.lineWidth=2.5;
+  c.beginPath(); c.moveTo(cx,cy-R-4);
+  c.bezierCurveTo(cx+8,cy-R-14,cx+16,cy-R-10,cx+20,cy-R-22); c.stroke();
+  // spark
+  c.save();
+  c.shadowColor='#ffcc00'; c.shadowBlur=18;
+  c.fillStyle='#ffee44'; c.beginPath(); c.arc(cx+20,cy-R-22,5,0,TAU); c.fill();
+  c.fillStyle='#fff'; c.beginPath(); c.arc(cx+20,cy-R-22,2,0,TAU); c.fill();
+  c.restore();
+  // ☠
+  c.fillStyle='rgba(255,255,255,0.14)';
+  c.font=`bold ${Math.round(R*.95)}px serif`;
+  c.textAlign='center'; c.textBaseline='middle';
+  c.fillText('☠',cx,cy+2);
+  return oc;
+}
+
+// ── audio ─────────────────────────────────────────────────────────────────────
+let ac=null, humGain=null, lastWhoosh=0;
+
+function initAudio() {
+  if (ac) return;
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const o1=ac.createOscillator(), o2=ac.createOscillator();
+    o1.type='sawtooth'; o1.frequency.value=110;
+    o2.type='sawtooth'; o2.frequency.value=113.8;
+    const lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=680; lp.Q.value=2;
+    humGain=ac.createGain(); humGain.gain.value=0;
+    o1.connect(lp); o2.connect(lp); lp.connect(humGain); humGain.connect(ac.destination);
+    o1.start(); o2.start();
+  } catch(e) {}
+}
+
+function setHum(spd) {
+  if (!humGain) return;
+  humGain.gain.setTargetAtTime(Math.min(0.07, spd*0.00005), ac.currentTime, 0.06);
+}
+
+function tryWhoosh(spd) {
+  if (!ac || spd < 480) return;
+  const now=performance.now();
+  if (now-lastWhoosh < 90) return;
+  lastWhoosh=now;
+  const t=ac.currentTime, buf=noiseBuf(.1);
+  const src=ac.createBufferSource(); src.buffer=buf;
+  const bp=ac.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=700+spd*.25; bp.Q.value=.7;
+  const g=ac.createGain(); g.gain.setValueAtTime(Math.min(.14,spd*.00009),t); g.gain.exponentialRampToValueAtTime(.001,t+.1);
+  src.connect(bp); bp.connect(g); g.connect(ac.destination); src.start();
+}
+
+function playSlice() {
+  if (!ac) return;
+  const t=ac.currentTime;
+  const buf=noiseBuf(.07); const src=ac.createBufferSource(); src.buffer=buf;
+  const bp=ac.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=2200;
+  const g=ac.createGain(); g.gain.setValueAtTime(.28,t); g.gain.exponentialRampToValueAtTime(.001,t+.07);
+  src.connect(bp); bp.connect(g); g.connect(ac.destination); src.start();
+  const osc=ac.createOscillator(); osc.frequency.setValueAtTime(650,t); osc.frequency.exponentialRampToValueAtTime(160,t+.13);
+  const og=ac.createGain(); og.gain.setValueAtTime(.18,t); og.gain.exponentialRampToValueAtTime(.001,t+.13);
+  osc.connect(og); og.connect(ac.destination); osc.start(t); osc.stop(t+.13);
+}
+
+function playBoom() {
+  if (!ac) return;
+  const t=ac.currentTime;
+  const osc=ac.createOscillator(); osc.type='sine';
+  osc.frequency.setValueAtTime(90,t); osc.frequency.exponentialRampToValueAtTime(18,t+.6);
+  const og=ac.createGain(); og.gain.setValueAtTime(.85,t); og.gain.exponentialRampToValueAtTime(.001,t+.6);
+  osc.connect(og); og.connect(ac.destination); osc.start(t); osc.stop(t+.6);
+  const buf=noiseBuf(.45); const src=ac.createBufferSource(); src.buffer=buf;
+  const lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=340;
+  const g=ac.createGain(); g.gain.setValueAtTime(.6,t); g.gain.exponentialRampToValueAtTime(.001,t+.45);
+  src.connect(lp); lp.connect(g); g.connect(ac.destination); src.start();
+}
+
+function noiseBuf(dur) {
+  const len=Math.ceil(ac.sampleRate*dur), buf=ac.createBuffer(1,len,ac.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<len;i++) d[i]=Math.random()*2-1;
+  return buf;
+}
+
+// ── state ─────────────────────────────────────────────────────────────────────
+let score, hiScore, comboN, comboTid;
+let fruits, halves, particles, trail;
+let running, gameTime, spawnTimer;
+let shakeT, flashA, comboFlash;
+let saberDef, lastT;
+
+// ── input ─────────────────────────────────────────────────────────────────────
+canvas.addEventListener('pointermove', e => { if (running) pushTrail(e.clientX, e.clientY); });
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  if (running) { trail=[]; pushTrail(e.clientX, e.clientY); }
+});
+canvas.addEventListener('pointercancel', () => { trail=[]; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+function pushTrail(x, y) {
+  const t=performance.now();
+  trail.push({x,y,t});
+  const cutoff=t-TRAIL_MS;
+  let s=0; while(s<trail.length-1 && trail[s].t<cutoff) s++;
+  if(s) trail=trail.slice(s);
+  if(trail.length>TRAIL_CAP) trail=trail.slice(trail.length-TRAIL_CAP);
+}
+
+function trailSpeed() {
+  if(trail.length<2) return 0;
+  const a=trail[trail.length-2], b=trail[trail.length-1];
+  const dt=(b.t-a.t)/1000;
+  return dt<.001 ? 0 : Math.hypot(b.x-a.x, b.y-a.y)/dt;
+}
+
+// ── spawn ─────────────────────────────────────────────────────────────────────
+function spawnInterval() { return Math.max(SPAWN_MIN_MS, SPAWN_BASE_MS-gameTime*14); }
+function bombRate()      { return Math.min(BOMB_MAX, BOMB_BASE+gameTime*.002); }
+
+function spawnOne() {
+  const isBomb = Math.random() < bombRate();
+  const def    = isBomb ? null : FRUIT_DEFS[Math.floor(Math.random()*FRUIT_DEFS.length)];
+  const r      = isBomb ? 28 : def.r;
+  const gravity = H * 1.55;  // scale gravity with screen height for consistent arcs
+  const vyMag   = Math.sqrt(2 * gravity * (H * (.58 + Math.random()*.32)));
+  fruits.push({
+    id: isBomb?'bomb':def.id, def, isBomb,
+    x: r*1.5+Math.random()*(W-r*3),
+    y: H+r+10,
+    vx: (Math.random()-.5)*380,
+    vy: -vyMag,
+    gravity,
+    rot: Math.random()*TAU,
+    spin: (Math.random()-.5)*5,
+    r, sliced: false,
+  });
+}
+
+// ── slice ─────────────────────────────────────────────────────────────────────
+function segCircle(ax,ay,bx,by,cx,cy,r) {
+  const dx=bx-ax, dy=by-ay, fx=ax-cx, fy=ay-cy;
+  const a=dx*dx+dy*dy;
+  if(a<1e-6) return fx*fx+fy*fy<=r*r;
+  const b=2*(fx*dx+fy*dy), c2=fx*fx+fy*fy-r*r;
+  const disc=b*b-4*a*c2;
+  if(disc<0) return false;
+  const sq=Math.sqrt(disc), t1=(-b-sq)/(2*a), t2=(-b+sq)/(2*a);
+  return (t1>=0&&t1<=1)||(t2>=0&&t2<=1)||(t1<0&&t2>1);
+}
+
+function checkSlices() {
+  if(trail.length<2) return;
+  const spd=trailSpeed();
+  if(spd<MIN_SLICE_SPD) return;
+  for(let i=fruits.length-1;i>=0;i--) {
+    const f=fruits[i];
+    if(f.sliced) continue;
+    let hit=false;
+    for(let j=1;j<trail.length;j++) {
+      if(segCircle(trail[j-1].x,trail[j-1].y,trail[j].x,trail[j].y,f.x,f.y,f.r)) { hit=true; break; }
+    }
+    if(!hit) continue;
+    f.sliced=true;
+    if(f.isBomb) { onBomb(); return; }
+    onSlice(f);
+  }
+  fruits=fruits.filter(f=>!f.sliced);
+}
+
+function onSlice(f) {
+  playSlice();
+  const kick=65+Math.random()*110;
+  for(const side of [-1,1]) {
+    halves.push({
+      id:f.id, def:f.def,
+      half: side<0?'left':'right',
+      x:f.x, y:f.y,
+      vx:f.vx+side*kick, vy:f.vy-70-Math.random()*70,
+      gravity: f.gravity,
+      rot:f.rot, spin:(f.spin+side)*1.9,
+      r:f.r, alpha:1,
+    });
+  }
+  spawnJuice(f.x, f.y, f.def.juiceCol, 22);
+  comboN++;
+  clearTimeout(comboTid);
+  comboTid=setTimeout(()=>{ comboN=0; },660);
+  const pts=f.def.pts*comboN;
+  score+=pts;
+  document.getElementById('score').textContent=score;
+  if(comboN>1) {
+    const cols=['#ffcc00','#ff8800','#ff3333','#cc33ff'];
+    const col=cols[Math.min(comboN-2,cols.length-1)];
+    comboFlash={text:`${comboN}× COMBO  +${pts}`,col,alpha:1.6};
+  }
+}
+
+function onBomb() {
+  playBoom();
+  flashA=1; shakeT=0.55; running=false;
+  setTimeout(()=>{
+    if(score>hiScore){ hiScore=score; localStorage.setItem('fs_hi',hiScore); }
+    showGameOver();
+  }, 680);
+}
+
+// ── particles ─────────────────────────────────────────────────────────────────
+function spawnJuice(x,y,col,n) {
+  for(let i=0;i<n&&particles.length<PARTICLE_CAP;i++) {
+    const a=Math.random()*TAU, spd=130+Math.random()*430;
+    const life=.5+Math.random()*.55;
+    particles.push({x,y,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd-170,r:3+Math.random()*5,col,life,ml:life,type:'j'});
+  }
+}
+
+function spawnSparks(x,y,col,n) {
+  for(let i=0;i<n&&particles.length<PARTICLE_CAP;i++) {
+    const a=Math.random()*TAU, spd=60+Math.random()*170;
+    const life=.1+Math.random()*.18;
+    particles.push({x,y,vx:Math.cos(a)*spd,vy:Math.sin(a)*spd,r:1.5+Math.random()*2,col,life,ml:life,type:'s'});
+  }
+}
+
+// ── update ────────────────────────────────────────────────────────────────────
+function update(dt) {
+  gameTime+=dt;
+  spawnTimer-=dt*1000;
+  if(spawnTimer<=0) { spawnOne(); spawnTimer=spawnInterval(); }
+
+  for(const f of fruits)  { f.vy+=f.gravity*dt; f.x+=f.vx*dt; f.y+=f.vy*dt; f.rot+=f.spin*dt; }
+  for(const h of halves)  { h.vy+=h.gravity*dt; h.x+=h.vx*dt; h.y+=h.vy*dt; h.rot+=h.spin*dt; h.alpha=Math.max(0,h.alpha-dt*.75); }
+  for(const p of particles){ p.vy+=600*dt; p.x+=p.vx*dt; p.y+=p.vy*dt; p.life-=dt; }
+
+  fruits   =fruits.filter(f=>f.y<H+f.r+80);
+  halves   =halves.filter(h=>h.y<H+h.r+120&&h.alpha>0);
+  particles=particles.filter(p=>p.life>0);
+
+  if(comboFlash) { comboFlash.alpha-=dt*1.9; if(comboFlash.alpha<=0) comboFlash=null; }
+
+  checkSlices();
+
+  const spd=trailSpeed();
+  setHum(spd); tryWhoosh(spd);
+  if(trail.length&&spd>320) {
+    const tip=trail[trail.length-1];
+    spawnSparks(tip.x,tip.y,saberDef.core,Math.min(3,Math.ceil(spd/520)));
+  }
+}
+
+// ── draw ──────────────────────────────────────────────────────────────────────
+function drawBg() {
+  ctx.fillStyle='#05080f'; ctx.fillRect(0,0,W,H);
+  for(const s of stars) {
+    ctx.globalAlpha=s.a; ctx.fillStyle='#fff';
+    ctx.fillRect(s.x,s.y,s.r,s.r);
+  }
+  ctx.globalAlpha=1;
+}
+
+function drawObjects() {
+  for(const f of fruits)  drawSprite(f.id,'whole',f.x,f.y,f.r,f.rot,1);
+  for(const h of halves)  drawSprite(h.id,h.half,h.x,h.y,h.r,h.rot,h.alpha);
+}
+
+function drawSprite(id,part,x,y,r,rot,alpha) {
+  const sp=sprites[id]; if(!sp) return;
+  const img=sp[part]||sp.whole; if(!img) return;
+  const sz=(r+10)*2;
+  ctx.save(); ctx.globalAlpha=alpha;
+  ctx.translate(x,y); ctx.rotate(rot);
+  ctx.drawImage(img,-sz/2,-sz/2,sz,sz);
+  ctx.restore();
+}
+
+function drawParticles() {
+  ctx.save();
+  for(const p of particles) {
+    const f=p.life/p.ml;
+    ctx.globalAlpha=f; ctx.fillStyle=p.col;
+    if(p.type==='s'){ ctx.shadowColor=p.col; ctx.shadowBlur=8; }
+    ctx.beginPath(); ctx.arc(p.x,p.y,Math.max(.4,p.r*f),0,TAU); ctx.fill();
+    ctx.shadowBlur=0;
+  }
+  ctx.restore();
+}
+
+function drawSaber() {
+  if(trail.length<2) return;
+  const now=performance.now();
+  ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round';
+  for(let i=1;i<trail.length;i++) {
+    const p0=trail[i-1], p1=trail[i];
+    const age=(now-p1.t)/TRAIL_MS;
+    const t=i/trail.length;
+    const alpha=Math.max(0,1-age)*t;
+    if(alpha<.01) continue;
+    ctx.beginPath(); ctx.moveTo(p0.x,p0.y); ctx.lineTo(p1.x,p1.y);
+    ctx.shadowColor=saberDef.glow; ctx.shadowBlur=28;
+    ctx.strokeStyle=saberDef.mid; ctx.lineWidth=t*18; ctx.globalAlpha=alpha*.28; ctx.stroke();
+    ctx.shadowBlur=12; ctx.lineWidth=t*10; ctx.globalAlpha=alpha*.5; ctx.stroke();
+    ctx.shadowBlur=3; ctx.strokeStyle=saberDef.core;
+    ctx.lineWidth=Math.max(1.5,t*3.5); ctx.globalAlpha=alpha*.95; ctx.stroke();
+  }
+  const tip=trail[trail.length-1];
+  const tipAge=(now-tip.t)/TRAIL_MS;
+  if(tipAge<.5) {
+    ctx.globalAlpha=1-tipAge*2;
+    ctx.shadowColor=saberDef.glow; ctx.shadowBlur=30;
+    ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(tip.x,tip.y,5,0,TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawOverlay(dt) {
+  if(shakeT>0||flashA>0) {
+    shakeT=Math.max(0,shakeT-dt);
+    flashA=Math.max(0,flashA-dt*2.6);
+  }
+  if(flashA>0) {
+    ctx.fillStyle=`rgba(255,55,55,${flashA*.72})`; ctx.fillRect(0,0,W,H);
+  }
+  // combo HUD
+  const el=document.getElementById('combo');
+  if(comboFlash) {
+    el.textContent=comboFlash.text; el.style.color=comboFlash.col;
+    el.style.opacity=Math.max(0,Math.min(1,comboFlash.alpha));
+  } else {
+    el.style.opacity='0';
+  }
+}
+
+// ── game loop ─────────────────────────────────────────────────────────────────
+function frame(ts) {
+  const dt=Math.min(.05,(ts-lastT)/1000);
+  lastT=ts;
+
+  if(running) update(dt);
+
+  ctx.save();
+  if(shakeT>0) { const s=shakeT*13; ctx.translate((Math.random()-.5)*s,(Math.random()-.5)*s); }
+  drawBg();
+  drawObjects();
+  drawParticles();
+  drawSaber();
+  ctx.restore();
+  drawOverlay(dt);
+
+  if(running||shakeT>0||flashA>0) requestAnimationFrame(frame);
+}
+
+// ── game state ────────────────────────────────────────────────────────────────
+function startGame() {
+  initAudio();
+  score=0; comboN=0; comboFlash=null;
+  fruits=[]; halves=[]; particles=[]; trail=[];
+  gameTime=0; spawnTimer=900;
+  shakeT=0; flashA=0; running=true; lastT=performance.now();
+  document.getElementById('score').textContent='0';
+  document.getElementById('hi').textContent=hiScore;
+  document.getElementById('combo').style.opacity='0';
+  document.getElementById('menu').style.display='none';
+  document.getElementById('gameover').style.display='none';
+  requestAnimationFrame(frame);
+}
+
+function showGameOver() {
+  document.getElementById('final').textContent=`SCORE: ${score}`;
+  document.getElementById('hi-note').textContent=
+    score>=hiScore&&score>0 ? '✦ NEW BEST ✦' : `BEST: ${hiScore}`;
+  document.getElementById('hi').textContent=hiScore;
+  document.getElementById('gameover').style.display='flex';
+}
+
+document.addEventListener('visibilitychange', ()=>{
+  if(document.hidden) { running=false; }
+  else if(document.getElementById('menu').style.display==='none'
+       && document.getElementById('gameover').style.display==='none') {
+    running=true; lastT=performance.now(); requestAnimationFrame(frame);
+  }
+});
+
+// ── UI ────────────────────────────────────────────────────────────────────────
+hiScore = parseInt(localStorage.getItem('fs_hi')||'0');
+const savedId = localStorage.getItem('fs_color')||'cyan';
+saberDef = SABER_DEFS.find(s=>s.id===savedId)||SABER_DEFS[0];
+
+const picker=document.querySelector('.picker');
+for(const sd of SABER_DEFS) {
+  const sw=document.createElement('div');
+  sw.className='swatch'+(sd.id===savedId?' on':'');
+  sw.style.background=sd.glow;
+  sw.style.boxShadow=`0 0 12px ${sd.glow}`;
+  sw.addEventListener('click', ()=>{
+    document.querySelectorAll('.swatch').forEach(s=>s.classList.remove('on'));
+    sw.classList.add('on');
+    saberDef=sd; localStorage.setItem('fs_color',sd.id);
+  });
+  picker.appendChild(sw);
+}
+document.getElementById('hi').textContent=hiScore;
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('again-btn').addEventListener('click', startGame);
+
+// ── init ──────────────────────────────────────────────────────────────────────
+resize();
+
+})();
+</script>
+</body>
+</html>
